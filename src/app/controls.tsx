@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, ChevronDown, Search, X } from 'lucide-react'
-import { codes, currencies, money, type Code, type Pair, type Feed } from '../money'
+import { codes, currencies, type Code, type Pair, type Feed } from '../money'
 import my from 'flag-icons/flags/1x1/my.svg'
 import sg from 'flag-icons/flags/1x1/sg.svg'
 import india from 'flag-icons/flags/1x1/in.svg'
@@ -32,43 +32,9 @@ export function Credit({feed, state}: {feed: Feed; state: string}) {
   </span>
 }
 
-type FieldProps = {
-  label: string
-  code: Code
-  amount: number
-  editing: string | null
-  onEdit: (value: string | null) => void
-  onPick: () => void
-}
-export function Field({ label, code, amount, editing, onEdit, onPick }: FieldProps) {
-  const shown = editing ?? money(amount)
-  return <div className="field">
-    <label>
-      <span>{label}</span>
-      <input aria-label={label} inputMode="decimal" autoComplete="off"
-        className={shown.length > 13 ? 'tiny' : shown.length > 9 ? 'small' : ''}
-        value={shown} onFocus={e=>{
-          const value = Number(amount.toFixed(2)).toString()
-          onEdit(value)
-          const field = e.currentTarget
-          requestAnimationFrame(()=>field.select())
-        }}
-        onChange={e=>{
-          const next = e.target.value.replaceAll(',', '')
-          if (/^\d{0,13}(\.\d{0,2})?$/.test(next)) onEdit(next)
-        }}
-        onBlur={()=>onEdit(null)}
-      />
-    </label>
-    <button type="button" className="choose" aria-label={label+' currency, '+code} aria-haspopup="dialog" onClick={onPick}>
-      <Flag code={code}/>{code}<ChevronDown size={20} />
-    </button>
-  </div>
-}
-
-export function CurrencyPicker({ code, choose }: {code: Code; choose: (value: Code) => void}) {
+export function CurrencyPicker({ code, choose, options=codes }: {code: Code; options?:Code[]; choose: (value: Code) => void}) {
   const [query,setQuery] = useState('')
-  const matches = codes.filter(c=>[c,...currencies[c]].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const matches = options.filter(c=>[c,...currencies[c]].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   return <>
     <label className="search"><Search size={20}/><input placeholder="Search country or currency" aria-label="Search country or currency" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {matches.length === 0 && <p>No currencies found. Try another country or code.</p>}

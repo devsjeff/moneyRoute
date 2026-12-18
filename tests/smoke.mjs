@@ -1,57 +1,96 @@
 import { chromium } from 'playwright-core'
-import {spawn} from 'node:child_process'
-import {strict as assert} from 'node:assert'
-let url = process.argv[2] || 'http://127.0.0.1:3191'
-const server=process.argv[2]?null:spawn(process.execPath,['node_modules/next/dist/bin/next','start','-p','3191','-H','127.0.0.1'],{stdio:'inherit',windowsHide:true})
+import { spawn } from 'node:child_process'
+import assert from 'node:assert/strict'
+
+const origin = process.argv[2] || 'http://127.0.0.1:3191'
+const server = process.argv[2] ? null : spawn(process.execPath, ['node_modules/next/dist/bin/next','start','-p','3191','-H','127.0.0.1'], {stdio:'inherit',windowsHide:true})
 const browser=await chromium.launch({channel:'msedge',headless:true})
-try{
-const p=await browser.newPage({viewport:{width:1440,height:950},reducedMotion:'reduce'})
-p.setDefaultTimeout(5000)
-p.on('pageerror',e=>console.error(e))
-p.on('requestfailed',r=>console.log(r.url(),r.failure().errorText))
-if(server) {
- for(let i=0; i<60; i++){
-   if(await fetch(url).then(r=>r.ok).catch(()=>false)) break
-   await new Promise(resolve=>setTimeout(resolve,250))
- }
+try {
+  const p=await browser.newPage({reducedMotion:'reduce'})
+  p.setDefaultTimeout(12000)
+  const errors=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  p.on('response',r=>{if(r.url().startsWith(origin)&&r.status()>=400) errors.push(r.url())})
+  if(server) for(let i=0;i<60;i++){
+    if(await fetch(origin).then(r=>r.ok).catch(()=>false))break
+    await new Promise(resolve=>setTimeout(resolve,250))
+  }
+  await p.goto(origin)
+  const click=selector=>p.locator(selector).first().click()
+  const button=(name)=>p.getByRole('button',{name,exact:true})
+  const screen=async (width,name)=>{
+    await p.setViewportSize({width,height:920})
+    await p.evaluate(()=>document.fonts.ready)
+    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+    if(process.env.SCREENSHOTS)await p.screenshot({path:'qa/'+name+width+'.png'})
+  }
+  await p.waitForSelector('.credit')
+  console.log(await p.locator('.credit').first().innerText())
+  for (const width of [1440,1280,1024,768,390,360]) await screen(width,'home')
+  for (const width of [390,1280]){
+    await p.setViewportSize({width,height:920})
+    await p.locator('.amount input').fill('500')
+    await click('.pick')
+    await p.locator('.option').filter({hasText:'SGD'}).click()
+    await click('.query .black')
+    await p.waitForURL('**/compare')
+    await p.waitForSelector('.price')
+    assert.equal(await p.locator('.price').count(),5)
+    assert.equal(await p.locator('.amount input').inputValue(),'500')
+    await screen(width,'results')
+    await p.locator('select').selectOption('fee')
+    await click('.actions button')
+    await p.locator('[name=fee]').fill('3')
+    await p.locator('[name=rate]').fill('70')
+    await click('.quote-form .black')
+    await p.getByRole('checkbox').check()
+    assert.equal(await p.locator('.price').count(),1)
+    assert.match(await p.locator('.price strong').innerText(),/34,790.00 INR/)
+    await click('.save')
+    await click('.chart-link')
+    await p.waitForSelector('.graph')
+    for(const days of [90,7,30]) {
+      const b=button(days+' days')
+      await b.click()
+      assert.equal(await b.getAttribute('aria-pressed'),'true')
+    }
+    await screen(width,'rates')
+    await click('.query .black')
+    assert.match(await p.locator('.history h2').innerText(),/^500.00 INR/)
+    await click('.saved')
+    await click('.saved-line a')
+    await p.waitForURL('**/compare')
+    assert.match(await p.locator('.pick').first().innerText(),/Singapore/)
+    await click('header .brand')
+    await p.waitForURL(origin+'/')
+    await click('.brands a')
+    await p.waitForURL('**/providers#wise')
+    await p.locator('#wise').waitFor()
+    await screen(width,'providers')
+    if(width<900) await click('.hamburger')
+    await click('nav [href="/guides"]')
+    await p.waitForSelector('.guides')
+    for(let i=0;i<3;i++){
+      await p.locator('.guides a').nth(i).click()
+      await p.waitForSelector('.article')
+      assert.equal(await p.locator('.article section').count(),3)
+      await click('.article>a:first-child')
+    }
+    await click('header .brand')
+    for (const [i,destination] of ['rates','compare','providers'].entries()){
+      await p.locator('#how .steps a').nth(i).click()
+      await p.waitForURL('**/'+destination)
+      await click('header .brand')
+    }
+    await click('#faq summary')
+    assert.equal(await p.locator('details[open]').count(),1)
+    await p.evaluate(()=>{localStorage.clear();sessionStorage.clear()})
+    await p.goto(origin)
+    await p.waitForSelector('.credit')
+    console.log('Passed at',width)
+  }
+  assert.deepEqual(errors,[])
+} finally {
+  await browser.close()
+  server?.kill()
 }
-await p.goto(url)
-await p.waitForSelector('.credit',{timeout:13000}).catch(()=>{})
-await p.evaluate(()=>document.fonts.ready)
-console.log('source',await p.locator('.converter .source').innerText())
-for (const width of [1440,390,768,1024,1280,360]){
- await p.setViewportSize({width,height:width>900?950:854})
- await p.waitForTimeout(150)
- assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth), width)
- console.log(width,await p.evaluate(()=>[document.documentElement.scrollWidth,...[...document.querySelectorAll('input')].map(el=>[el.clientWidth,el.scrollWidth])]))
- if(process.env.SCREENSHOTS) await p.screenshot({path:'qa/s'+width+'.png',fullPage:width===1280})
-}
-for(const width of [390,1280]){
- await p.setViewportSize({width,height:860})
- await p.getByRole('textbox',{name:'You send',exact:true}).fill('500')
- await p.keyboard.press('Tab')
- await p.getByRole('button',{name:'You send currency, MYR'}).click()
- await p.locator('.option').filter({hasText:'SGD'}).click()
- await p.locator('.compare').first().click()
- if(process.env.SCREENSHOTS) await p.screenshot({path:'qa/modal'+width+'.png'})
- assert.equal(await p.locator('.result').count(),5)
- await p.locator('select').selectOption('fee')
- await p.locator('.save').click()
- await p.keyboard.press('Escape')
- await p.locator('.swap').click()
- await p.locator('.compare').first().click()
- assert.equal(await p.locator('dialog h2').innerText(),'Exchange rate')
- await p.keyboard.press('Escape')
- await p.reload()
- await p.waitForTimeout(600)
- await p.locator('.saved').click()
- await p.locator('.saved-line .pair').click()
- assert.equal(await p.locator('.choose').first().innerText(),'SGD')
- await p.locator('.peek-1').click()
- assert.equal(await p.locator('.picture .photo').getAttribute('src'),'/photos/sg.webp')
- await p.evaluate(()=>localStorage.clear())
- await p.reload()
- await p.waitForTimeout(700)
-}
-console.log('checks passed')
-}finally{await browser.close();server?.kill()}
