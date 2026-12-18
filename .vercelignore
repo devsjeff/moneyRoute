@@ -1,0 +1,5 @@
+qa/
+*.tsbuildinfo
+.env*
+.next/
+node_modules/
